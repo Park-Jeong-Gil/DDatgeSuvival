@@ -17,6 +17,7 @@ export class NPCManager {
   private isMobile: boolean = false;
   // Cached bush positions + squared radii (avoids iterating StaticGroup every frame)
   private bushData: { x: number; y: number; r2: number }[] = [];
+  private bushGroup?: Phaser.Physics.Arcade.StaticGroup;
   // Single shared Graphics for all NPC chase/stun bars (saves 1 Graphics per NPC)
   private barGraphics: Phaser.GameObjects.Graphics;
   // Dynamic map bounds (updated when map expands)
@@ -35,18 +36,22 @@ export class NPCManager {
       runChildUpdate: false,
     });
 
-    // Cache bush positions and squared radii at init (bushes are static, never move)
-    if (mapElements?.bushes) {
-      mapElements.bushes.children.iterate((obj) => {
-        const bush = obj as Phaser.Physics.Arcade.Sprite;
-        const radius = (bush.displayWidth / 2) * 0.9;
-        this.bushData.push({ x: bush.x, y: bush.y, r2: radius * radius });
-        return true;
-      });
-    }
+    // Cache bush positions and squared radii (bushes are static; refreshed when map expansion adds more)
+    this.bushGroup = mapElements?.bushes;
+    this.refreshBushData();
 
     this.barGraphics = scene.add.graphics();
     this.barGraphics.setDepth(15);
+  }
+
+  private refreshBushData() {
+    this.bushData = [];
+    this.bushGroup?.children.iterate((obj) => {
+      const bush = obj as Phaser.Physics.Arcade.Sprite;
+      const radius = (bush.displayWidth / 2) * 0.9;
+      this.bushData.push({ x: bush.x, y: bush.y, r2: radius * radius });
+      return true;
+    });
   }
 
   update(
@@ -67,6 +72,11 @@ export class NPCManager {
     if (this.spawnTimer >= this.SPAWN_INTERVAL) {
       this.spawnTimer = 0;
       this.updateSpawns(playerLevel, playerX, playerY);
+    }
+
+    // 맵 확장으로 풀숲이 늘어나면 캐시 갱신
+    if (this.bushGroup && this.bushGroup.getLength() !== this.bushData.length) {
+      this.refreshBushData();
     }
 
     // Update NPC AI (pass cached bushData instead of StaticGroup)

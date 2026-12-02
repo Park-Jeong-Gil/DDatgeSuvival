@@ -26,8 +26,12 @@ import { SkillManager } from "../systems/SkillManager";
 import {
   generateMap,
   expandMapElements,
+  fadeOutObstacle,
+  getObstacleKind,
+  updateCanopyFade,
   type MapElements,
 } from "../utils/mapGenerator";
+import { ENV_SCALE, GROUND_TEXTURE, type ObstacleKind } from "../data/environmentAssets";
 import { getCostumeById } from "../data/skinData";
 
 export class GameScene extends Phaser.Scene {
@@ -116,18 +120,18 @@ export class GameScene extends Phaser.Scene {
       );
     }
 
-    // Background - 기본 배경 타일 (4배 작게 보이도록 스케일 조정)
+    // Background - 땅 타일 (환경 에셋 공통 픽셀 배율)
     this.backgroundTileSprite = this.add
       .tileSprite(
         0,
         0,
         this.currentMapWidth,
         this.currentMapHeight,
-        "base_background",
+        GROUND_TEXTURE,
       )
       .setOrigin(0, 0)
       .setDepth(0)
-      .setTileScale(0.28, 0.28);
+      .setTileScale(ENV_SCALE, ENV_SCALE);
 
     // World bounds
     this.physics.world.setBounds(
@@ -288,10 +292,10 @@ export class GameScene extends Phaser.Scene {
 
     // 곡괭이/도끼 스킬로 장애물 제거
     if (this.skillManager.hasPick()) {
-      this.removeObstaclesByType("rock_tile");
+      this.removeObstaclesByKind("rock");
     }
     if (this.skillManager.hasAx()) {
-      this.removeObstaclesByType("tree_tile");
+      this.removeObstaclesByKind("tree");
     }
 
     // Debug: Spawn all items with 'I' key (DEBUG_MODE가 true일 때만 사용)
@@ -471,6 +475,7 @@ export class GameScene extends Phaser.Scene {
       this.skillManager.hasBubblesActive(),
     );
     this.npcManager.drawBars();
+    this.updateEnvironmentLayers(time);
     this.itemManager.update(delta);
     this.skillManager.update(delta);
 
@@ -1332,7 +1337,7 @@ export class GameScene extends Phaser.Scene {
     // 노출하더라도 아래에 타일이 채워져 있어서 검은 화면이 보이지 않음
     const preFill = this.backgroundTileSprite
       ? this.add
-          .tileSprite(0, 0, newWidth, newHeight, "base_background")
+          .tileSprite(0, 0, newWidth, newHeight, GROUND_TEXTURE)
           .setOrigin(0, 0)
           .setDepth(-1)
           .setTileScale(
@@ -1406,15 +1411,8 @@ export class GameScene extends Phaser.Scene {
 
     obstacles.forEach((obstacle) => {
       if (obstacle.active) {
-        this.tweens.add({
-          targets: obstacle,
-          alpha: 0,
-          scale: 0.5,
-          duration: 500,
-          ease: "Power2",
-          onComplete: () => {
-            this.mapElements.obstacles.remove(obstacle, true, true);
-          },
+        fadeOutObstacle(this, obstacle, () => {
+          this.mapElements.obstacles.remove(obstacle, true, true);
         });
       }
     });
@@ -1422,7 +1420,7 @@ export class GameScene extends Phaser.Scene {
 
   // 서로 가까운 장애물들을 찾아서 제거
   // 특정 타입의 모든 장애물 제거 (곡괭이/도끼 스킬용)
-  private removeObstaclesByType(textureKey: string) {
+  private removeObstaclesByKind(kind: ObstacleKind) {
     if (!this.mapElements || !this.mapElements.obstacles) return;
 
     const obstacles =
@@ -1430,7 +1428,7 @@ export class GameScene extends Phaser.Scene {
     if (obstacles.length === 0) return;
 
     const toRemove = obstacles.filter(
-      (obstacle) => obstacle.active && obstacle.texture.key === textureKey,
+      (obstacle) => obstacle.active && getObstacleKind(obstacle) === kind,
     );
 
     toRemove.forEach((obstacle) => {
@@ -1441,7 +1439,7 @@ export class GameScene extends Phaser.Scene {
     this.mapElements.obstacles.refresh();
 
     console.log(
-      `[SkillManager] Removed ${toRemove.length} ${textureKey} obstacles`,
+      `[SkillManager] Removed ${toRemove.length} ${kind} obstacles`,
     );
   }
 
@@ -1486,15 +1484,8 @@ export class GameScene extends Phaser.Scene {
 
     // 장애물 제거 (부드러운 페이드 아웃 효과)
     toRemove.forEach((obstacle) => {
-      this.tweens.add({
-        targets: obstacle,
-        alpha: 0,
-        scale: 0.5,
-        duration: 500,
-        ease: "Power2",
-        onComplete: () => {
-          this.mapElements.obstacles.remove(obstacle, true, true);
-        },
+      fadeOutObstacle(this, obstacle, () => {
+        this.mapElements.obstacles.remove(obstacle, true, true);
       });
     });
 
@@ -1503,6 +1494,47 @@ export class GameScene extends Phaser.Scene {
         `[Level ${playerLevel}] Removed ${toRemove.length} close obstacles`,
       );
     }
+  }
+
+  // 풀숲에 들어간 캐릭터의 하반신을 풀잎으로 덮고, 플레이어가 가린 나무 수관을 반투명하게 한다
+  private updateEnvironmentLayers(time: number) {
+    const tallGrass = this.mapElements.tallGrass;
+    const player = this.player;
+    const playerFeetY = player.y + player.bodyDisplayHeight * 0.5;
+    const playerBody = player.body as Phaser.Physics.Arcade.Body | null;
+
+    tallGrass.trackWalker(
+      player,
+      playerFeetY,
+      player.bodyDisplayWidth,
+      player.bodyDisplayHeight,
+      !!playerBody && playerBody.velocity.lengthSq() > 25,
+      time,
+    );
+
+    this.npcManager.npcGroup.children.iterate((obj) => {
+      const npc = obj as NPC;
+      if (!npc || !npc.active || npc.destroyed) return true;
+      const body = npc.body as Phaser.Physics.Arcade.Body | null;
+      tallGrass.trackWalker(
+        npc,
+        npc.y + npc.bodyDisplayHeight * (npc.npcData.shadowOffsetY ?? 0.45),
+        npc.bodyDisplayWidth,
+        npc.bodyDisplayHeight,
+        !!body && body.velocity.lengthSq() > 25,
+        time,
+      );
+      return true;
+    });
+    tallGrass.endFrame();
+
+    updateCanopyFade(
+      this.mapElements,
+      player.x,
+      playerFeetY,
+      player.bodyDisplayWidth,
+      player.bodyDisplayHeight,
+    );
   }
 
   private updateCameraZoom() {
