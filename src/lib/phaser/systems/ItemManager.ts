@@ -274,7 +274,14 @@ export class ItemManager {
             obstacle.x,
             obstacle.y,
           );
-          if (distance < minDistanceFromObstacle) {
+          // 장애물 기준점은 땅에 닿는 지점이라, 나무 수관 아래(위쪽)도 함께 피한다
+          const canopy = obstacle.getData("canopyBounds") as
+            | Phaser.Geom.Rectangle
+            | undefined;
+          if (
+            distance < minDistanceFromObstacle ||
+            (canopy && canopy.contains(x, y))
+          ) {
             tooClose = true;
             return false; // 순회 중단
           }
@@ -284,19 +291,8 @@ export class ItemManager {
 
       if (tooClose) continue;
 
-      // 덤불과의 거리 체크 (덤불은 통과 가능하지만 너무 가까우면 안 보임)
-      this.mapElements.bushes.children.iterate((bush) => {
-        if (bush && bush instanceof Phaser.GameObjects.Sprite) {
-          const distance = Phaser.Math.Distance.Between(x, y, bush.x, bush.y);
-          if (distance < 40) {
-            tooClose = true;
-            return false;
-          }
-        }
-        return true;
-      });
-
-      if (tooClose) continue;
+      // 풀숲 안은 제외 (풀에 가려 잘 안 보임)
+      if (this.mapElements.tallGrass.contains(x, y, 30)) continue;
 
       // 플레이어와의 거리 체크 (플레이어 근처에 아이템이 갑자기 생성되지 않도록)
       if (this.player) {

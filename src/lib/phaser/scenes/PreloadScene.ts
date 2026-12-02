@@ -5,6 +5,12 @@ import {
   preloadStaticPose,
   registerMovementAnimations,
 } from "../animations/movement";
+import {
+  ENVIRONMENT_IMAGES,
+  TALL_GRASS_FRONT_FRAME_H,
+  TALL_GRASS_FRONT_FRAME_W,
+  TALL_GRASS_FRONT_TEXTURE,
+} from "../data/environmentAssets";
 
 export class PreloadScene extends Phaser.Scene {
   private loadingBar!: Phaser.GameObjects.Graphics;
@@ -37,13 +43,14 @@ export class PreloadScene extends Phaser.Scene {
     preloadStaticPose(this, "player_eat");
     preloadMovementAnimations(this);
 
-    // Background tiles
-    this.load.image("base_background", "assets/tiles/base_background.png");
-    this.load.image("grass_tile", "assets/tiles/grass.png");
-
-    // Obstacle tiles
-    this.load.image("tree_tile", "assets/tiles/tree.png");
-    this.load.image("rock_tile", "assets/tiles/rock.png");
+    // Environment: 땅·나무·바위·풀숲 (모두 같은 픽셀 배율, data/environmentAssets.ts)
+    for (const { key, path } of ENVIRONMENT_IMAGES) {
+      this.load.image(key, path);
+    }
+    this.load.spritesheet(TALL_GRASS_FRONT_TEXTURE, "assets/environment/tallgrass_front.png", {
+      frameWidth: TALL_GRASS_FRONT_FRAME_W,
+      frameHeight: TALL_GRASS_FRONT_FRAME_H,
+    });
 
     // NPC sprites (walk and chase)
     const npcNames = [
@@ -520,7 +527,7 @@ export class PreloadScene extends Phaser.Scene {
     bushG.generateTexture("obstacle_bush", 32, 32);
     bushG.destroy();
 
-    // Ground tile (fallback - 실제로는 base_background 이미지 사용)
+    // Ground tile (fallback - 실제로는 env_ground 이미지 사용)
     const groundG = this.add.graphics();
     groundG.fillStyle(0x65a30d, 1);
     groundG.fillRect(0, 0, 64, 64);
